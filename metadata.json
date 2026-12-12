@@ -1,0 +1,6 @@
+{
+  "name": "To'qima Studio — 3D Video Maker",
+  "description": "Create stylized 3D animated vertical stories and reels with Uzbek characters, Mars scenes, AI scripts, Gemini voiceovers, and video export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
