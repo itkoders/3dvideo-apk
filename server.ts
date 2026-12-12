@@ -33,6 +33,71 @@ const ttsAi = new GoogleGenAI({
 const TTS_CACHE_LIMIT = 200;
 const ttsCache = new Map<string, string>();
 
+// Text generation adapter. If NVIDIA_API_KEY is set, story/verify calls go to
+// NVIDIA's OpenAI-compatible endpoint (JSON is requested via the prompt and
+// extracted from the reply). Otherwise the original Gemini call is used.
+const NVIDIA_BASE = process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1';
+const NVIDIA_TEXT_MODEL = process.env.NVIDIA_TEXT_MODEL || 'deepseek-ai/deepseek-v3.1-terminus';
+
+// Turns a Gemini responseSchema into a plain example object for the prompt.
+function schemaHint(s: any): unknown {
+  const t = String(s?.type ?? '').toUpperCase();
+  if (t === 'OBJECT') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(s.properties ?? {})) out[k] = schemaHint(v);
+    return out;
+  }
+  if (t === 'ARRAY') return [schemaHint(s.items)];
+  if (t === 'BOOLEAN') return true;
+  if (t === 'NUMBER' || t === 'INTEGER') return 0;
+  return '...';
+}
+
+const textAi = {
+  models: {
+    generateContent: async (params: any): Promise<{ text: string }> => {
+      const apiKey = process.env.NVIDIA_API_KEY;
+      if (!apiKey) {
+        return (await ai.models.generateContent(params)) as any;
+      }
+      const schema = params.config?.responseSchema;
+      const hint = schema ? JSON.stringify(schemaHint(schema)) : '';
+      const system = [
+        params.config?.systemInstruction ?? '',
+        "Javobni FAQAT yaroqli JSON ko'rinishida qaytaring. Markdown, kod bloki va izoh yozmang.",
+        hint ? `JSON shakli: ${hint}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const r = await fetch(`${NVIDIA_BASE}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: NVIDIA_TEXT_MODEL,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: String(params.contents ?? '') },
+          ],
+          temperature: 0.8,
+          max_tokens: 4096,
+        }),
+      });
+      if (!r.ok) {
+        const body = (await r.text()).slice(0, 300);
+        throw new Error(`NVIDIA API ${r.status}: ${body}`);
+      }
+      const data: any = await r.json();
+      const content: string = data?.choices?.[0]?.message?.content ?? '';
+      const match = content.match(/\{[\s\S]*\}/);
+      return { text: match ? match[0] : content };
+    },
+  },
+};
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '4mb' }));
@@ -80,7 +145,7 @@ Qoidalar:
 3) Qahramonlarning yuz va ko'z mimikalarini ko'rsatish uchun kamida 2 ta sahnada "hero_closeup" kamerasini tanlang va "speaking: true" belgilang.
 4) Subtitle matni o'zbek adabiy yoki jonli tilida aniq, tushunarli, talaffuzga qulay 1-2 gap bo'lsin. "highlightWord" aynan subtitle ichida mavjud 1-2 so'z bo'lsin.`;
 
-      const response = await ai.models.generateContent({
+      const response = await textAi.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: `Mavzu: ${prompt}\nUslub: ${styleMode}`,
         config: {
@@ -186,7 +251,7 @@ voiceName: Kore (ayol lirik ovoz), Zephyr (mayin hikoyachi)
 
 Har bir sahna uchun chiroyli qofiyali 1 yoki 2 qator she'riy misra yozing (lyricLine1, lyricLine2) va eng ta'sirli 1 ta so'zni highlightWord qilib belgilang.`;
 
-      const response = await ai.models.generateContent({
+      const response = await textAi.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: `Mavzu / kayfiyat: ${prompt}`,
         config: {
@@ -246,7 +311,7 @@ Har bir sahna uchun chiroyli qofiyali 1 yoki 2 qator she'riy misra yozing (lyric
         return;
       }
 
-      const response = await ai.models.generateContent({
+      const response = await textAi.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: `Uslub: ${style}\nSahnalar JSON:\n${JSON.stringify(scenes)}`,
         config: {
