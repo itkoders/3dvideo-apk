@@ -28,6 +28,11 @@ const ttsAi = new GoogleGenAI({
   },
 });
 
+// In-memory cache of synthesized speech so repeated requests for the same
+// line don't spend the (small) free-tier TTS quota again.
+const TTS_CACHE_LIMIT = 200;
+const ttsCache = new Map<string, string>();
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '4mb' }));
@@ -300,6 +305,13 @@ Agar xatolik bo'lsa, yaxshilangan sahnalar ro'yxatini ham qaytaring.`,
       const validVoices = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr'];
       const chosenVoice = validVoices.includes(voiceName) ? voiceName : 'Zephyr';
 
+      const cacheKey = `${chosenVoice}|${style}|${text}`;
+      const cached = ttsCache.get(cacheKey);
+      if (cached) {
+        res.json({ audioBase64: cached, mimeType: 'audio/wav' });
+        return;
+      }
+
       const response = await ttsAi.models.generateContent({
         model: 'gemini-3.8-flash-lite-tts',
         contents: [
@@ -333,13 +345,26 @@ Agar xatolik bo'lsa, yaxshilangan sahnalar ro'yxatini ham qaytaring.`,
         return;
       }
 
+      if (ttsCache.size >= TTS_CACHE_LIMIT) {
+        const oldest = ttsCache.keys().next().value;
+        if (oldest !== undefined) ttsCache.delete(oldest);
+      }
+      ttsCache.set(cacheKey, base64Audio);
+
       res.json({
         audioBase64: base64Audio,
         mimeType: 'audio/wav',
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Ovoz yaratishda xatolik.';
-      res.status(500).json({ error: message });
+      const raw = error instanceof Error ? error.message : '';
+      if (/429|RESOURCE_EXHAUSTED|quota/i.test(raw)) {
+        res.status(429).json({
+          error:
+            'Ovoz yaratish kunlik limiti tugadi (bepul tarif). Keyinroq urinib ko\'ring yoki Gemini API uchun billingni yoqing.',
+        });
+        return;
+      }
+      res.status(500).json({ error: 'Ovoz yaratishda xatolik yuz berdi.' });
     }
   });
 
