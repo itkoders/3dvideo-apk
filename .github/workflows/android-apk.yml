@@ -33,6 +33,10 @@ jobs:
       - name: Build web bundle
         run: npm run build
 
+      - name: Point APK at deployed web app
+        run: |
+          jq --arg url "$CAP_SERVER_URL" '.server.url = $url' capacitor.config.json > tmp.json && mv tmp.json capacitor.config.json
+
       - name: Add Capacitor and Android platform
         run: |
           npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7

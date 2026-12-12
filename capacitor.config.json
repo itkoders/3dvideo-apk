@@ -1,0 +1,9 @@
+{
+  "appId": "uz.toqima.studio",
+  "appName": "To'qima Studio",
+  "webDir": "dist",
+  "server": {
+    "url": "https://toqima-studio-cd5f.onrender.com",
+    "cleartext": false
+  }
+}
