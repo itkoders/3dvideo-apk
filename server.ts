@@ -313,7 +313,7 @@ Agar xatolik bo'lsa, yaxshilangan sahnalar ro'yxatini ham qaytaring.`,
       }
 
       const response = await ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
+        model: process.env.TTS_MODEL || 'gemini-3.8-flash-lite-tts',
         contents: [
           {
             role: 'user',
